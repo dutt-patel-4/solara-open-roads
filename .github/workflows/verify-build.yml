@@ -41,6 +41,9 @@ jobs:
           test -s app/index.html
           test -s app/src/main.js
 
+      - name: Apply verified source correction
+        run: python3 build-tools/patch_build_source.py app
+
       - name: Install dependencies
         working-directory: app
         run: npm install --no-audit --no-fund
