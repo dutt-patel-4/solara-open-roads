@@ -1,0 +1,75 @@
+name: SOLARA build verification (no deployment)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solara-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Reconstruct compressed source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .source-bundle/part-*.txt | tr -d '\r\n' | base64 --decode > solara-source.tar.xz
+          sha256sum --check SOLARA-SOURCE.sha256
+
+      - name: Extract application source
+        run: |
+          mkdir -p app
+          tar -xJf solara-source.tar.xz -C app
+          test -s app/package.json
+          test -s app/index.html
+          test -s app/src/main.js
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm install --no-audit --no-fund
+
+      - name: Audit dependency tree
+        working-directory: app
+        run: npm audit --audit-level=high
+
+      - name: Build static browser application
+        working-directory: app
+        env:
+          VITE_BASE_PATH: /solara-open-roads/
+        run: npm run build
+
+      - name: Verify built pages
+        working-directory: app
+        run: |
+          test -s dist/index.html
+          test -s dist/privacy.html
+          test -s dist/licenses.html
+
+      - name: Store build artifact for review only
+        uses: actions/upload-artifact@v4
+        with:
+          name: solara-browser-build
+          path: app/dist/
+          retention-days: 7
+
+# IMPORTANT:
+# This workflow intentionally contains NO deployment job, Pages action,
+# hosting token, or deployment permission. Pushes only verify and build.
+# Publishing requires a separate explicit instruction from the owner.
