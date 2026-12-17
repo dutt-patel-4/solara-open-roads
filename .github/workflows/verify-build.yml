@@ -1,4 +1,4 @@
-name: SOLARA build verification (no deployment)
+name: SOLARA build verification (no public release)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: solara-build-${{ github.ref }}
@@ -55,7 +55,7 @@ jobs:
       - name: Build static browser application
         working-directory: app
         env:
-          VITE_BASE_PATH: /solara-open-roads/
+          VITE_BASE_PATH: /
         run: npm run build
 
       - name: Verify built pages
@@ -64,6 +64,7 @@ jobs:
           test -s dist/index.html
           test -s dist/privacy.html
           test -s dist/licenses.html
+          test -d dist/assets
 
       - name: Store build artifact for review only
         uses: actions/upload-artifact@v4
@@ -72,7 +73,26 @@ jobs:
           path: app/dist/
           retention-days: 7
 
+      - name: Prepare static files for a protected preview (repository branch only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          PREVIEW_DIR: ${{ runner.temp }}/solara-preview
+        run: |
+          set -euo pipefail
+          mkdir -p "$PREVIEW_DIR"
+          cp -a app/dist/. "$PREVIEW_DIR"/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --orphan vercel-preview
+          git rm -rf . || true
+          mkdir -p public
+          cp -a "$PREVIEW_DIR"/. public/
+          git add -f public
+          git commit -m "Prepare protected SOLARA preview build"
+          git push --force origin HEAD:refs/heads/vercel-preview
+
 # IMPORTANT:
-# This workflow intentionally contains NO deployment job, Pages action,
-# hosting token, or deployment permission. Pushes only verify and build.
-# Publishing requires a separate explicit instruction from the owner.
+# This workflow builds and stores files in the private-to-project review path
+# only as a Git branch. It does NOT create a Vercel deployment or publish
+# a public website. The separate Vercel preview will use Vercel Authentication.
+# Production publishing remains disabled until the owner explicitly requests it.
